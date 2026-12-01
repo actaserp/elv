@@ -60,7 +60,10 @@ public class WebCompanyService {
             param.addValue("keyword", "%" + keyword.trim() + "%");
         }
         if (equpcd != null && !equpcd.trim().isEmpty()) {
-            sql += " AND EXISTS (SELECT 1 FROM TB_E611 eq WHERE eq.actcd = e.actcd AND eq.spjangcd = e.spjangcd AND eq.equpcd LIKE :equpcd)";
+            // 승강기번호는 TB_E611.elno 다. 예전에는 equpcd(호기코드 001·002)를 봤는데
+            // 그건 어느 현장에나 있어서 '001' 하나로 거의 전 현장이 걸렸고,
+            // 정작 PB 호기등록 탭의 승강기번호(7자리)로는 한 건도 못 찾았다. 2026-12-01 정정.
+            sql += " AND EXISTS (SELECT 1 FROM TB_E611 eq WHERE eq.actcd = e.actcd AND eq.spjangcd = e.spjangcd AND eq.elno LIKE :equpcd)";
             param.addValue("equpcd", "%" + equpcd.trim() + "%");
         }
         if (tel != null && !tel.trim().isEmpty()) {

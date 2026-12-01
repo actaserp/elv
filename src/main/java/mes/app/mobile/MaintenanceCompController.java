@@ -51,6 +51,20 @@ public class MaintenanceCompController {
         return result;
     }
 
+    // ── 호기 상세 조회 (TB_E611 + 코드표) ─────────────────────
+    @GetMapping("/read_equp_detail")
+    public AjaxResult getEqupDetail(
+            @RequestParam(value = "actcd",    required = false) String actcd,
+            @RequestParam(value = "equpcd",   required = false) String equpcd,
+            @RequestParam(value = "spjangcd", required = false) String spjangcd,
+            HttpServletRequest request,
+            Authentication auth) {
+
+        AjaxResult result = new AjaxResult();
+        result.data = maintenanceCompService.getEqupDetail(spjangcd, actcd, equpcd);
+        return result;
+    }
+
     // ── 호기 목록 조회 (TB_E611) ──────────────────────────────
     @GetMapping("/read_equp")
     public AjaxResult getEqupList(

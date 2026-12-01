@@ -118,6 +118,10 @@
     }
     .equp-item:last-child { border-bottom: none; }
     .equp-code { color: #999; margin-right: 8px; font-size: 12px; }
+    /* 호기를 누르면 그 호기 상세가 열린다 — 누를 수 있다는 걸 보이게 한다 */
+    .equp-item { cursor: pointer; -webkit-tap-highlight-color: rgba(0,0,0,.06); }
+    .equp-item:active { background: #f2f6fb; }
+    .equp-go { color: #c3ccd6; font-size: 13px; flex-shrink: 0; }
 </style>
 <head>
     <meta charset="UTF-8">
@@ -223,6 +227,18 @@
             </div>
 
         </div>
+    </div>
+</div>
+
+<!-- ======================== 호기 상세 팝업 ========================
+     현장 상세 팝업 위에 겹쳐 뜬다. 닫으면 현장 상세로 돌아간다. -->
+<div class="popup-overlay" id="equpPopup" style="z-index:9100;">
+    <div class="popup-sheet">
+        <div class="popup-header">
+            <span id="equpPopupTitle">호기 상세</span>
+            <button class="popup-close" onclick="closePopup('equpPopup')">×</button>
+        </div>
+        <div class="popup-body" id="equpPopupBody"></div>
     </div>
 </div>
 
@@ -347,7 +363,10 @@
             if (result && result.data && result.data.length > 0) {
                 let equpHtml = `<div class="equp-section"><div class="detail-section-title">호기 목록 (${result.data.length}건)</div>`;
                 result.data.forEach(function (e) {
-                    equpHtml += `<div class="equp-item"><span><span class="equp-code">${esc(e.equpcd || '')}</span>${esc(e.equpnm || '')}</span></div>`;
+                    equpHtml += `<div class="equp-item" onclick="openEqupDetail('${esc(item.actcd || '')}','${esc(e.equpcd || '')}')">`
+                              +   `<span><span class="equp-code">${esc(e.equpcd || '')}</span>${esc(e.equpnm || '')}</span>`
+                              +   `<span class="equp-go">&rsaquo;</span>`
+                              + `</div>`;
                 });
                 equpHtml += '</div>';
                 document.getElementById('popupBody').innerHTML += equpHtml;
@@ -357,11 +376,104 @@
         openPopup('detailPopup');
     }
 
+    /* 호기 상세 — 현장 상세에서 호기 한 줄을 누르면 열린다.
+       PB 「보수현장등록 > 호기등록」 탭에 보이는 값들이고,
+       분류·구분·용도 같은 코드값은 서버에서 코드표를 붙여 이름으로 내려준다. */
+    function openEqupDetail(actcd, equpcd) {
+        // 제목은 조회 결과의 호기명으로 채운다. onclick 으로 이름을 넘기면
+        // 이름에 따옴표가 섞였을 때 깨진다.
+        document.getElementById('equpPopupTitle').textContent = '호기 상세';
+        document.getElementById('equpPopupBody').innerHTML =
+            '<div class="empty-msg">불러오는 중…</div>';
+        openPopup('equpPopup');
+
+        AjaxUtil.getAsyncData('/api/maintenance_comp/read_equp_detail', {
+            actcd: actcd, equpcd: equpcd, spjangcd: _spjangcd
+        }, function (result) {
+            const d = result ? result.data : null;
+            if (!d) {
+                document.getElementById('equpPopupBody').innerHTML =
+                    '<div class="empty-msg">호기 정보를 찾을 수 없습니다.</div>';
+                return;
+            }
+
+            document.getElementById('equpPopupTitle').textContent =
+                (d.equpnm || d.equpcd || '') + ' 상세';
+
+            let h = `<div class="detail-section-title">호기</div>`;
+            h += buildDetailRows([
+                { label: '호기',       value: [d.equpcd, d.equpnm].filter(Boolean).join(' · ') },
+                { label: '승강기번호', value: d.elno },
+                { label: '동 / 호',    value: [d.dong, d.ho].filter(Boolean).join(' / ') },
+            ]);
+
+            h += `<div class="detail-section-title">사양</div>`;
+            h += buildDetailRows([
+                { label: '분류',     value: d.classnm },
+                { label: '구분',     value: d.gubunnm },
+                { label: '용도',     value: d.ausenm  },
+                { label: 'E/V종류',  value: d.evnm    },
+                { label: '형식',     value: d.formnm  },
+                { label: '제작사',   value: d.jejaknm },
+                { label: '모델명',   value: d.modelnm },
+                { label: '도어방식', value: d.doornm  },
+                { label: '정격속도', value: d.sppednm },
+                { label: '정원',     value: numOrEmpty(d.nperson, '명') },
+                { label: '적재하중', value: numOrEmpty(d.height,  'kg') },
+                { label: '운행구간', value: [d.stgugan, d.endgugan].filter(Boolean).join(' ~ ') || d.gugan },
+            ]);
+
+            h += `<div class="detail-section-title">점검 · 검사</div>`;
+            h += buildDetailRows([
+                { label: '비상통화번호', value: d.emtelnum },
+                { label: '점검월',       value: d.evmon },
+                { label: '점검주기',     value: d.evju  },
+                { label: '최종검사일',   value: fmtYmd(d.kcstdate)  },
+                { label: '검사유효끝',   value: fmtYmd(d.kcenddate) },
+            ]);
+
+            const parts = buildDetailRows([
+                { label: '권상기', value: d.gunsang },
+                { label: '전동기', value: d.moter   },
+                { label: '로프',   value: d.rof     },
+                { label: '레일',   value: d.rail    },
+                { label: '제어반', value: d.jeoban  },
+            ]);
+            if (parts) h += `<div class="detail-section-title">주요 부품</div>` + parts;
+
+            if (d.remark) {
+                h += `<div class="detail-section-title">비고</div>`
+                   + buildDetailRows([{ label: '비고', value: d.remark }]);
+            }
+
+            document.getElementById('equpPopupBody').innerHTML = h;
+        });
+    }
+
+    /** 0 이나 빈 값은 보여 주지 않는다 — PB 에서 입력하지 않은 칸이 0 으로 남아 있다 */
+    function numOrEmpty(v, unit) {
+        const n = Number(v);
+        if (!v || isNaN(n) || n === 0) return '';
+        return (Number.isInteger(n) ? n : n.toFixed(1)) + (unit || '');
+    }
+
+    /** yyyyMMdd → yyyy-MM-dd */
+    function fmtYmd(v) {
+        const s = (v == null ? '' : String(v)).trim();
+        if (s.length !== 8) return '';
+        return s.substring(0,4) + '-' + s.substring(4,6) + '-' + s.substring(6,8);
+    }
+
     function openPopup(id)  { document.getElementById(id).classList.add('active');    }
     function closePopup(id) { document.getElementById(id).classList.remove('active'); }
 
     document.getElementById('detailPopup').addEventListener('click', function (e) {
         if (e.target === this) closePopup('detailPopup');
+    });
+
+    // 호기 팝업도 바깥을 누르면 닫는다 — 닫으면 현장 상세가 그대로 남는다
+    document.getElementById('equpPopup').addEventListener('click', function (e) {
+        if (e.target === this) closePopup('equpPopup');
     });
 
     function buildDetailRows(rows) {

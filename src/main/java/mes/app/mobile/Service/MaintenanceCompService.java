@@ -87,13 +87,17 @@ public class MaintenanceCompService {
         }
 
         if (equpcd != null && !equpcd.trim().isEmpty()) {
-            sql += " AND EXISTS (SELECT 1 FROM TB_E611 q WHERE q.spjangcd = e.spjangcd AND q.actcd = e.actcd AND q.equpcd LIKE :equpcd)";
+            // 승강기번호는 TB_E611.elno 다. 예전에는 equpcd(호기코드 001·002)를 봤는데
+            // 그건 어느 현장에나 있어서 '001' 하나로 거의 전 현장이 걸렸고,
+            // 정작 PB 호기등록 탭의 승강기번호(7자리)로는 한 건도 못 찾았다. 2026-12-01 정정.
+            sql += " AND EXISTS (SELECT 1 FROM TB_E611 q WHERE q.spjangcd = e.spjangcd AND q.actcd = e.actcd AND q.elno LIKE :equpcd)";
             param.addValue("equpcd", "%" + equpcd.trim() + "%");
         }
 
         if (tel != null && !tel.trim().isEmpty()) {
-            sql += " AND e.tel LIKE :tel";
-            param.addValue("tel", "%" + tel.trim() + "%");
+            // 전화번호: '-' 포맷 무시하고 숫자만 비교 (웹 화면과 같은 방식)
+            sql += " AND REPLACE(e.tel, '-', '') LIKE :tel";
+            param.addValue("tel", "%" + tel.trim().replace("-", "") + "%");
         }
 
         if (actgubun != null && !actgubun.trim().isEmpty()) {
@@ -131,6 +135,71 @@ public class MaintenanceCompService {
                 """;
 
         return this.sqlRunner.getRows(sql, param);
+    }
+
+    /**
+     * 호기 한 대의 상세 정보 (TB_E611 + 코드표).
+     *
+     * PB 「보수현장등록 > 호기등록」 탭에 보이는 값들이다. 분류·구분·용도 같은
+     * 항목은 TB_E611 에 코드로만 들어 있어 코드표를 붙여 이름을 꺼낸다.
+     * 코드표는 custcd 까지 맞춰야 한다 — spjangcd 만으로 조인하면 TB_E000 에서
+     * 행이 두 배로 늘어난다.
+     *
+     * kind(2자리 코드)는 맞는 코드표를 찾지 못해 뺐다. 도어방식은 inver(TB_E007)다.
+     * TB_E055(doorcd)는 3자리라 한 건도 붙지 않는다.
+     */
+    public Map<String, Object> getEqupDetail(String spjangcd, String actcd, String equpcd) {
+        MapSqlParameterSource param = new MapSqlParameterSource();
+        param.addValue("spjangcd", spjangcd);
+        param.addValue("actcd",    actcd);
+        param.addValue("equpcd",   equpcd);
+
+        String sql = """
+                SELECT
+                    q.actcd, q.equpcd, q.equpnm,
+                    q.elno,                                  -- 승강기번호
+                    q.dong, q.ho,
+                    cl.classnm   AS classnm,                 -- 분류
+                    gb.elignm    AS gubunnm,                 -- 구분
+                    au.eliynm    AS ausenm,                  -- 용도
+                    ev.elijnm    AS evnm,                    -- E/V 종류
+                    fm.elifnm    AS formnm,                  -- 형식
+                    mn.manunm    AS jejaknm,                 -- 제작사
+                    md.mdnm      AS modelnm,                 -- 모델명
+                    iv.invernm   AS doornm,                  -- 도어방식 (TB_E007 은 이름과 달리 도어 개폐방식이다)
+                    sp.prospnm   AS sppednm,                 -- 정격속도
+                    q.nperson, q.height,
+                    q.emtelnum,                              -- 비상통화장치번호
+                    q.stgugan, q.endgugan, q.gugan,
+                    q.evmon, q.evju,
+                    q.kcstdate, q.kcenddate,
+                    q.gunsang, q.moter, q.rof, q.rail, q.jeoban,
+                    q.remark
+                FROM TB_E611 q WITH(NOLOCK)
+                LEFT JOIN TB_E000 cl ON cl.custcd = q.custcd AND cl.spjangcd = q.spjangcd
+                                    AND cl.classcd = q.class
+                LEFT JOIN TB_E002 gb ON gb.custcd = q.custcd AND gb.spjangcd = q.spjangcd
+                                    AND gb.eligcd = q.gubun
+                LEFT JOIN TB_E003 au ON au.custcd = q.custcd AND au.spjangcd = q.spjangcd
+                                    AND au.eliycd = q.ause
+                LEFT JOIN TB_E004 ev ON ev.custcd = q.custcd AND ev.spjangcd = q.spjangcd
+                                    AND ev.elijcd = q.evcd
+                LEFT JOIN TB_E005 fm ON fm.custcd = q.custcd AND fm.spjangcd = q.spjangcd
+                                    AND fm.elifcd = q.form
+                LEFT JOIN TB_E001 mn ON mn.custcd = q.custcd AND mn.spjangcd = q.spjangcd
+                                    AND mn.manucd = q.jejak
+                LEFT JOIN TB_E006 md ON md.custcd = q.custcd AND md.spjangcd = q.spjangcd
+                                    AND md.manucd = q.jejak AND md.mdcd = q.model
+                LEFT JOIN TB_E007 iv ON iv.custcd = q.custcd AND iv.spjangcd = q.spjangcd
+                                    AND iv.invercd = q.inver
+                LEFT JOIN TB_E008 sp ON sp.custcd = q.custcd AND sp.spjangcd = q.spjangcd
+                                    AND sp.prospcd = q.spped
+                WHERE q.spjangcd = :spjangcd
+                  AND q.actcd    = :actcd
+                  AND q.equpcd   = :equpcd
+                """;
+
+        return this.sqlRunner.getRow(sql, param);
     }
 
     // ── 고장처리결과 목록 조회 (TB_E411) ─────────────────────
