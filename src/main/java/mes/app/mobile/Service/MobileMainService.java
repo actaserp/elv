@@ -1,5 +1,6 @@
 package mes.app.mobile.Service;
 
+import lombok.extern.slf4j.Slf4j;
 import mes.domain.services.SqlRunner;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -11,6 +12,7 @@ import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 
+@Slf4j
 @Service
 public class MobileMainService {
 
@@ -267,16 +269,20 @@ public class MobileMainService {
     }
 
     // =========================================================
-    // 중간보고 저장 (출근 레코드의 mid_* 컬럼을 갱신)
-    //  하루 1건. 다시 누르면 시각·위치·비고를 덮어쓴다.
-    //  별도 테이블이 아니라 컬럼이므로 출근 기록을 지우면 중간보고도 함께 사라진다.
-    //  (별도 행이던 때는 출근을 지웠다 다시 등록하면 옛 중간보고가 되살아났다)
-    //  누른 횟수는 본사 commute_log 의 action=MID 기록으로 확인한다.
+    // 중간보고 저장
+    //  두 군데에 쓴다.
+    //   (1) tb_pb201.mid_* — 그 근무의 <b>마지막</b> 중간보고. 덮어쓴다.
+    //       출퇴근현황·대시보드·일별 근태현황이 이 값을 본다. 기존 그대로다.
+    //   (2) tb_pb211 — 이력. 누를 때마다 한 행씩 쌓인다 (2026-11-26 주원 요청).
+    //       출근 기록을 지우면 FK(ON DELETE CASCADE)가 이력도 같이 지운다.
+    //       별도 행이던 2026-10-30 에 "출근을 지웠다 다시 등록하면 옛 중간보고가
+    //       되살아나던" 문제를 DB 가 막는다.
     // =========================================================
     @Transactional
     public void saveMidReport(String spjangcd, String perId, String workym, String workday, int idx,
                               String midTime, String address,
-                              String latitude, String longitude, String remark) {
+                              String latitude, String longitude, String remark,
+                              String inFlag) {
         jdbcTemplate.update("""
                 UPDATE tb_pb201
                 SET mid_time      = ?,
@@ -288,6 +294,45 @@ public class MobileMainService {
                 """,
                 midTime, address, latitude, longitude, remark,
                 spjangcd, perId, workym, workday, idx);
+
+        saveMidReportHistory(spjangcd, perId, workym, workday, idx,
+                midTime, address, latitude, longitude, remark, inFlag);
+    }
+
+    /**
+     * 중간보고 이력 한 줄을 tb_pb211 에 쌓는다.
+     *
+     * <p>여기서 터져도 중간보고 자체는 성공시킨다. 테이블이 아직 없는 사업체
+     * (DDL 미실행)에서 저장이 통째로 막히면 안 되기 때문이다 — 위 UPDATE 는
+     * 이미 끝났고, 이력은 없어도 기존 화면들이 전부 그대로 돈다.
+     * 실패는 로그로만 남긴다.
+     *
+     * <p>seq 는 서버가 정한다. 그 근무 레코드(idx)의 MAX(seq)+1 이다.
+     * 화면이 정하면 두 번 연속 누를 때 같은 번호가 되어 서로 덮어쓴다.
+     */
+    private void saveMidReportHistory(String spjangcd, String perId, String workym, String workday, int idx,
+                                      String midTime, String address,
+                                      String latitude, String longitude, String remark,
+                                      String inFlag) {
+        try {
+            Integer maxSeq = jdbcTemplate.queryForObject("""
+                    SELECT ISNULL(MAX(seq), 0) FROM tb_pb211
+                    WHERE spjangcd = ? AND perid = ? AND workym = ? AND workday = ? AND idx = ?
+                    """, Integer.class, spjangcd, perId, workym, workday, idx);
+            int seq = (maxSeq == null ? 0 : maxSeq) + 1;
+
+            jdbcTemplate.update("""
+                    INSERT INTO tb_pb211
+                        (spjangcd, perid, workym, workday, idx, seq,
+                         reptime, inflag, address, latitude, longitude, remark, regdate)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, GETDATE())
+                    """,
+                    spjangcd, perId, workym, workday, idx, seq,
+                    midTime, inFlag, address, latitude, longitude, remark);
+        } catch (Exception e) {
+            log.warn("중간보고 이력(tb_pb211) 적재 실패 - 중간보고 자체는 저장됐습니다. "
+                    + "perid={} work={}{} idx={}", perId, workym, workday, idx, e);
+        }
     }
 
     // =========================================================

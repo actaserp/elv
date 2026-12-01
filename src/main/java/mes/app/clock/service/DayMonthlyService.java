@@ -75,7 +75,7 @@ public class DayMonthlyService {
     // 일별 근태 목록 조회
     // =========================================================
     public List<Map<String, Object>> getDayList(String work_division, String serchday, String spjangcd, String depart,
-                                                String officecd) {
+                                                String officecd, String startday, String endday, String personCode) {
         MapSqlParameterSource paramMap = new MapSqlParameterSource();
 
         String workym = null;
@@ -85,17 +85,64 @@ public class DayMonthlyService {
             workday = serchday.substring(6, 8);
         }
 
+        /* 기간 조회 모드 — 사원 한 명과 시작·종료일자를 함께 넘겼을 때만 켠다.
+
+           하루 조회는 person 을 기준에 두고 tb_pb201 을 LEFT JOIN 한다. 그래야 그 날
+           출근을 찍지 않은 사람도 빈 행으로 남아 "오늘 누가 안 찍었나" 가 보인다.
+           기간 조회를 그 기준으로 하면 사원수 × 날짜수 만큼 빈 행이 생긴다
+           (주원 52명 × 10개월 = 15,000행). 그래서 기간 모드는 기준을 tb_pb201 로
+           뒤집고 person 을 INNER JOIN 한다 — 기록이 있는 날만 나온다.
+
+           사원 지정을 필수로 둔 것도 같은 이유다. 한 명이면 최대 365행이다.
+
+           사원은 person.Code('p'+사번)로 받는다. 화면이 사원검색 팝업
+           (/api/system/user/getPerson)을 쓰는데, 그 팝업은 tb_xusers·tb_ja001 기준이라
+           person.id 를 모르고 사번만 준다. person.Code 가 그 사번과 맞물리는 유일한 칸이다.
+           (tb_pb201.perid 에는 person.id 숫자가 들어간다 — 사번이 아니다.)
+           2026-11-26 주원 요청(일정기간 직원별 근태 일괄조회)으로 추가. */
+        String perCode = personCode != null ? personCode.trim() : "";
+        boolean isRange = !perCode.isEmpty()
+                && startday != null && startday.length() == 8
+                && endday   != null && endday.length()   == 8;
+
         paramMap.addValue("work_division", work_division != null ? work_division : "");
         paramMap.addValue("depart_id",     depart        != null ? depart        : "");
         paramMap.addValue("officecd",      officecd      != null ? officecd.trim() : "");
         paramMap.addValue("workym",  workym);
         paramMap.addValue("workday", workday);
         paramMap.addValue("spjangcd", spjangcd);
+        paramMap.addValue("startday",  startday);
+        paramMap.addValue("endday",    endday);
+        paramMap.addValue("person_code", perCode);
 
         // 본사 DB 기준 비활성 사용자 personid (사업체 DB에서 제외)
         List<Integer> inactiveIds = getInactivePersonIds(spjangcd);
         boolean hasInactive = inactiveIds != null && !inactiveIds.isEmpty();
         paramMap.addValue("inactiveIds", hasInactive ? inactiveIds : java.util.List.of(-1));
+
+        // 기준 테이블 — 하루는 person, 기간은 tb_pb201 이 기준이다. 위 주석 참고.
+        String fromClause = isRange ? """
+                    FROM tb_pb201 t
+                    INNER JOIN person p
+                        ON p.id = t.perid
+                        AND p.spjangcd = t.spjangcd
+                """ : """
+                    FROM person p
+                    LEFT JOIN tb_pb201 t
+                        ON t.perid = p.id
+                        AND t.workym = :workym
+                        AND t.workday = :workday
+                """;
+
+        /* workday 가 한 자리로 들어온 행이 있어 비교 전에 0 을 채운다.
+           SELECT 절의 workymd 도 같은 처리를 한다. */
+        String rangeWhere = isRange ? """
+                    AND CONCAT(t.workym, RIGHT('0' + t.workday, 2)) BETWEEN :startday AND :endday
+                    AND p.Code = :person_code
+                """ : "";
+
+        // 하루 조회는 기존처럼 DB 반환 순서를 그대로 둔다(화면이 사원명 기준으로 읽는다).
+        String orderBy = isRange ? " ORDER BY t.workym, t.workday, t.idx " : "";
 
         String sql = """
                 SELECT 
@@ -150,11 +197,9 @@ public class DayMonthlyService {
                         au.username as username,
                         pz.RSPNM,
                         t.spjangcd as spjangcd
-                    FROM person p
-                    LEFT JOIN tb_pb201 t
-                        ON t.perid = p.id
-                        AND t.workym = :workym
-                        AND t.workday = :workday
+                """
+                + fromClause
+                + """
                     LEFT JOIN (
                         SELECT Code, Value
                         FROM sys_code
@@ -186,13 +231,15 @@ public class DayMonthlyService {
                     )
                     AND p.spjangcd = :spjangcd
                     AND p.id NOT IN (:inactiveIds)
-                """;
+                """
+                + rangeWhere
+                + orderBy;
 
         long start = System.currentTimeMillis();
         List<Map<String, Object>> result = this.sqlRunner.getRows(sql, paramMap);
         long end = System.currentTimeMillis();
-        log.info("getDayList 쿼리 실행시간: {}ms / spjangcd={}, workym={}, workday={}",
-                (end - start), spjangcd, workym, workday);
+        log.info("getDayList 쿼리 실행시간: {}ms / spjangcd={}, range={}, workym={}, workday={}, {}~{}, code={}",
+                (end - start), spjangcd, isRange, workym, workday, startday, endday, perCode);
 
         return result;
     }
@@ -251,10 +298,11 @@ public class DayMonthlyService {
         String endtime    = nullIfBlank((String) item.get("endtime"));
         String address    = nullIfBlank((String) item.get("address"));
         String outAddress = nullIfBlank((String) item.get("out_address"));
-        // 중간보고 시간·위치도 관리자가 고칠 수 있게 열었다 (예전엔 화면이 read-only 였고
-        // 저장 쿼리에도 없어서, 열어도 값이 반영되지 않았다)
-        String midTime    = nullIfBlank((String) item.get("mid_time"));
-        String midAddress = nullIfBlank((String) item.get("mid_address"));
+        /* 중간보고(mid_time·mid_address·mid_remark)는 2026-11-26 부터 여기서 저장하지 않는다.
+           중간보고 탭이 따로 생겨 일별 화면에서 칸을 뺐고, 칸이 없으면 화면이 값을 안 보내
+           NULL 로 덮어쓰게 된다. 동방에서 모바일로 찍은 16건이 그렇게 사라진 것으로 보인다
+           (로그는 저장 성공 + verify OK 인데 tb_pb201 에는 0건).
+           이제 mid_* 는 모바일만 쓴다 — tb_pb201 에 마지막 기록, tb_pb211 에 이력. */
 
         BigDecimal nomaltime = toBigDecimal(item.get("nomaltime"));
         BigDecimal overtime  = toBigDecimal(item.get("overtime"));
@@ -267,9 +315,8 @@ public class DayMonthlyService {
         BigDecimal yuntime   = toBigDecimal(item.get("yuntime"));
         BigDecimal abtime    = toBigDecimal(item.get("abtime"));
 
-        // 비고 3종 — 출근/중간보고/퇴근. 빈 칸으로 지우면 NULL 로 돌린다
+        // 비고 — 출근/퇴근. 빈 칸으로 지우면 NULL 로 돌린다 (중간보고 비고는 위 주석 참고)
         String remark    = nullIfBlank((String) item.get("remark"));
-        String midRemark = nullIfBlank((String) item.get("mid_remark"));
         String outRemark = nullIfBlank((String) item.get("out_remark"));
 
         // 존재 여부 확인
@@ -297,19 +344,15 @@ public class DayMonthlyService {
                         address     = ?,
                         out_address = ?,
                         remark      = ?,
-                        mid_remark  = ?,
                         out_remark  = ?,
-                        mid_time    = ?,
-                        mid_address = ?,
                         /* 위치를 빈 칸으로 지우면 좌표도 함께 지운다.
                            좌표만 남으면 주소는 비었는데 지도에는 마커가 계속 떠서,
                            화면에서 지웠다고 생각한 위치가 지도에 그대로 보인다.
                            주소를 고치기만 한 경우(값이 있는 경우)에는 좌표를 건드리지 않는다 —
-                           관리자가 주소 문구만 다듬는 일이 많고, 그때 좌표를 잃으면 안 된다. */
+                           관리자가 주소 문구만 다듬는 일이 많고, 그때 좌표를 잃으면 안 된다.
+                           mid_latitude·mid_longitude 는 뺐다 — 중간보고는 여기서 안 고친다. */
                         latitude      = CASE WHEN ? IS NULL THEN NULL ELSE latitude      END,
                         longitude     = CASE WHEN ? IS NULL THEN NULL ELSE longitude     END,
-                        mid_latitude  = CASE WHEN ? IS NULL THEN NULL ELSE mid_latitude  END,
-                        mid_longitude = CASE WHEN ? IS NULL THEN NULL ELSE mid_longitude END,
                         out_latitude  = CASE WHEN ? IS NULL THEN NULL ELSE out_latitude  END,
                         out_longitude = CASE WHEN ? IS NULL THEN NULL ELSE out_longitude END
                     WHERE spjangcd = ? AND workym = ? AND workday = ? AND perid = ? AND idx = ?
@@ -317,8 +360,8 @@ public class DayMonthlyService {
             return jdbcTemplate.update(updateSql,
                     workcd, starttime, endtime,
                     nomaltime, jitime, overtime, nighttime, yuntime, abtime, holitime, worktime,
-                    address, outAddress, remark, midRemark, outRemark, midTime, midAddress,
-                    address, address, midAddress, midAddress, outAddress, outAddress,
+                    address, outAddress, remark, outRemark,
+                    address, address, outAddress, outAddress,
                     spjangcd, workym, workday, perid, idx);
         } else {
             // INSERT
@@ -327,14 +370,14 @@ public class DayMonthlyService {
                         (spjangcd, workym, workday, perid, idx, fixflag,
                          workcd, starttime, endtime,
                          nomaltime, jitime, overtime, nighttime, yuntime, abtime, holitime, worktime,
-                         address, out_address, remark, mid_remark, out_remark, mid_time, mid_address)
-                    VALUES (?, ?, ?, ?, ?, '0', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                         address, out_address, remark, out_remark)
+                    VALUES (?, ?, ?, ?, ?, '0', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """;
             return jdbcTemplate.update(insertSql,
                     spjangcd, workym, workday, perid, idx,
                     workcd, starttime, endtime,
                     nomaltime, jitime, overtime, nighttime, yuntime, abtime, holitime, worktime,
-                    address, outAddress, remark, midRemark, outRemark, midTime, midAddress);
+                    address, outAddress, remark, outRemark);
         }
     }
 
@@ -353,10 +396,7 @@ public class DayMonthlyService {
         String endtime    = nullIfBlank((String) item.get("endtime"));
         String address    = nullIfBlank((String) item.get("address"));
         String outAddress = nullIfBlank((String) item.get("out_address"));
-        // 중간보고 시간·위치도 관리자가 고칠 수 있게 열었다 (예전엔 화면이 read-only 였고
-        // 저장 쿼리에도 없어서, 열어도 값이 반영되지 않았다)
-        String midTime    = nullIfBlank((String) item.get("mid_time"));
-        String midAddress = nullIfBlank((String) item.get("mid_address"));
+        // 중간보고는 마감에서도 건드리지 않는다 — saveDayData 의 주석 참고.
 
         BigDecimal nomaltime = toBigDecimal(item.get("nomaltime"));
         BigDecimal overtime  = toBigDecimal(item.get("overtime"));
@@ -385,13 +425,9 @@ public class DayMonthlyService {
                     worktime    = ?,
                     address     = ?,
                     out_address = ?,
-                    mid_time    = ?,
-                    mid_address = ?,
                     /* 위치를 지우면 좌표도 지운다 — 저장(savedata) 과 같은 규칙 */
                     latitude      = CASE WHEN ? IS NULL THEN NULL ELSE latitude      END,
                     longitude     = CASE WHEN ? IS NULL THEN NULL ELSE longitude     END,
-                    mid_latitude  = CASE WHEN ? IS NULL THEN NULL ELSE mid_latitude  END,
-                    mid_longitude = CASE WHEN ? IS NULL THEN NULL ELSE mid_longitude END,
                     out_latitude  = CASE WHEN ? IS NULL THEN NULL ELSE out_latitude  END,
                     out_longitude = CASE WHEN ? IS NULL THEN NULL ELSE out_longitude END
                 WHERE spjangcd = ? AND workym = ? AND workday = ? AND perid = ? AND idx = ?
@@ -399,8 +435,8 @@ public class DayMonthlyService {
         return jdbcTemplate.update(sql,
                 workcd, starttime, endtime,
                 nomaltime, jitime, overtime, nighttime, yuntime, abtime, holitime, worktime,
-                address, outAddress, midTime, midAddress,
-                address, address, midAddress, midAddress, outAddress, outAddress,
+                address, outAddress,
+                address, address, outAddress, outAddress,
                 spjangcd, workym, workday, perid, idx);
     }
 
@@ -666,6 +702,65 @@ public class DayMonthlyService {
                 """;
         MapSqlParameterSource param = new MapSqlParameterSource();
         param.addValue("spjangcd", spjangcd);
+        return sqlRunner.getRows(sql, param);
+    }
+
+    // =========================================================
+    // 중간보고 이력 조회 (tb_pb211)
+    //
+    //  2026-11-26 주원 요청 — "중간보고를 일/월별근태현황에서 분리해 직원별·시간별로
+    //  기록·조회". tb_pb201.mid_* 는 마지막 한 건만 남아서 하루에 여러 번 보고하면
+    //  앞의 것이 사라진다. 이력은 tb_pb211 에 누를 때마다 한 행씩 쌓인다.
+    //
+    //  사원 지정은 선택이다. 기간조회 탭과 달리 행이 많지 않아(한 사업체가 한 달에
+    //  수십 건) 기간만으로 전체를 봐도 된다. 사원을 고르면 그 사람만 거른다.
+    // =========================================================
+    public List<Map<String, Object>> getMidReportList(String spjangcd, String startday,
+                                                      String endday, String personCode) {
+        MapSqlParameterSource param = new MapSqlParameterSource();
+        param.addValue("spjangcd", spjangcd);
+        param.addValue("startday", startday);
+        param.addValue("endday", endday);
+        param.addValue("person_code", personCode != null ? personCode.trim() : "");
+
+        String sql = """
+                SELECT
+                    SUBSTRING(h.workym, 1, 4) + '-' + SUBSTRING(h.workym, 5, 2)
+                        + '-' + RIGHT('0' + h.workday, 2)        AS workymd,
+                    h.workym,
+                    h.workday,
+                    h.perid,
+                    h.idx,
+                    h.seq,
+                    h.reptime,
+                    h.inflag,
+                    /* 사내 근무는 좌표·주소를 남기지 않는다(출퇴근과 같은 규칙).
+                       화면에서 빈 칸으로 두는 대신 무엇인지 알 수 있게 표시한다. */
+                    CASE WHEN h.inflag = '0' THEN '사내' ELSE '외부' END AS inflag_nm,
+                    h.address,
+                    h.latitude,
+                    h.longitude,
+                    h.remark,
+                    /* 날짜는 서버가 문자열로 포맷해 내린다 — 화면에서 Date 객체를
+                       다루면 그리드 표시와 엑셀 다운로드가 서로 달라진다. */
+                    CONVERT(varchar(19), h.regdate, 120) AS regdate,
+                    p.Name      AS first_name,
+                    p.Code      AS person_code,
+                    au.username AS username,
+                    pz.RSPNM
+                FROM tb_pb211 h
+                INNER JOIN person p
+                    ON p.id = h.perid
+                   AND p.spjangcd = h.spjangcd
+                LEFT JOIN auth_user au ON au.personid = p.id
+                LEFT JOIN tb_ja001 j   ON j.perid = p.Code AND j.spjangcd = p.spjangcd
+                LEFT JOIN tb_pz001 pz  ON j.rspcd = pz.[RSPCD]
+                WHERE h.spjangcd = :spjangcd
+                  AND CONCAT(h.workym, RIGHT('0' + h.workday, 2)) BETWEEN :startday AND :endday
+                  AND (:person_code = '' OR p.Code = :person_code)
+                ORDER BY h.workym, h.workday, h.reptime, h.seq
+                """;
+
         return sqlRunner.getRows(sql, param);
     }
 

@@ -358,7 +358,8 @@ public class MobileMainController {
             mobileMainService.saveMidReport(
                     spjangcd, perId, workym, workday, targetIdx,
                     midTime, finalAddress, finalLatitude, finalLongitude,
-                    remark != null ? remark.trim() : "");
+                    remark != null ? remark.trim() : "",
+                    inFlag);
             result.success = true;
             result.message = "중간보고가 등록되었습니다. (" + midTime + ")";
         } catch (Exception e) {

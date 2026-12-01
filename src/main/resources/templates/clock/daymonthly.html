@@ -56,9 +56,26 @@
             max-height: none !important;
         }
 
+        #range-grid {
+            height: 500px;
+            max-height: none !important;
+        }
+        #range-map {
+            height: 460px;
+        }
+        #mid-grid {
+            height: 500px;
+            max-height: none !important;
+        }
+        #mid-map {
+            height: 460px;
+        }
+
         /* 폭이 좁아지면 검색영역·버튼영역이 줄바꿈되도록 */
         #tab1 .section-top,
-        #tab2 .section-top {
+        #tab2 .section-top,
+        #tab3 .section-top,
+        #tab4 .section-top {
             flex-wrap: wrap;
             row-gap: 8px;
         }
@@ -89,6 +106,15 @@
                 </li>
                 <li>
                     <a href="#tab2" title="월별">월별</a>
+                </li>
+                <li>
+                    <a href="#tab3" title="기간조회">기간조회</a>
+                </li>
+                <!-- 중간보고를 쓰지 않는 사업장은 탭 자체가 없다.
+                     admin 도 안 보인다 — tenant_menu 는 admin 을 거르지 않기 때문에
+                     메뉴가 아니라 탭으로 둔 것이 이 점에서도 맞다. -->
+                <li th:if="${use_mid_report}">
+                    <a href="#tab4" title="중간보고">중간보고</a>
                 </li>
             </ul>
 
@@ -315,6 +341,155 @@
 
                 </section>
 
+                <!-- 기간조회 — 사원 한 명의 일자별 기록을 기간 단위로 본다.
+                     일별 탭은 캘린더에서 하루씩 봐야 해서 기간을 훑을 수 없고,
+                     월별 탭은 월 집계라 일자도 위치도 없다.
+                     2026-11-26 주원 요청으로 추가. 조회 전용이다. -->
+                <section class="tab-item" id="tab3" >
+                    <div class="section-top">
+                        <div class="search-wrap">
+                            <dl>
+                                <dt>
+                                    <label>시작일자</label>
+                                </dt>
+                                <dd>
+                                    <div class="srch-box">
+                                        <input type="date" class="form-control2" id="rangeStart" name="rangeStart">
+                                    </div>
+                                </dd>
+                            </dl>
+
+                            <dl>
+                                <dt>
+                                    <label>종료일자</label>
+                                </dt>
+                                <dd>
+                                    <div class="srch-box">
+                                        <input type="date" class="form-control2" id="rangeEnd" name="rangeEnd">
+                                    </div>
+                                </dd>
+                            </dl>
+
+                            <dl>
+                                <dt>
+                                    <label>사원명</label>
+                                </dt>
+                                <dd>
+                                    <!-- 사원검색 팝업으로 고른다(사원별 휴가확인 화면과 같은 팝업).
+                                         hidden 에는 person.Code = 'p'+사번 이 들어간다. -->
+                                    <input type="hidden" id="range_person_code" name="range_person_code">
+                                    <input type="text" id="range_person_disp" placeholder="사원 선택"
+                                           readonly style="width: 150px; cursor:pointer; background:#fff;"
+                                           onclick="openRangePersonPopup()">
+                                    <button type="button" class="btn-default" onclick="clearRangePerson()">초기화</button>
+                                </dd>
+                            </dl>
+
+                            <dl>
+                                <dt><span class="eq"></span></dt>
+                                <dd>
+                                    <li>
+                                        <a class="btn btn-delete" title="조회" id="btnRangeSearch">
+                                            <img th:src="@{/images/icon/btn-srch.svg}" alt="검색 아이콘">
+                                            조회
+                                        </a>
+                                    </li>
+                                </dd>
+                            </dl>
+                        </div>
+                    </div>
+                    <div class="row att-row">
+                        <div class="att-col-grid">
+                            <div class="container-fluid">
+                                <div id="range-grid"></div>
+                            </div>
+                        </div>
+                        <div class="att-col-map">
+                            <section style="flex: 1; box-sizing: border-box;">
+                                <div>
+                                    <div id="range-map" style="width:100%;"></div>
+                                    <div id="rangeGpsInfo" style="margin-top:10px; font-weight:bold;"></div>
+                                </div>
+                            </section>
+                        </div>
+                    </div>
+
+                </section>
+
+                <!-- 중간보고 — 이력(tb_pb211)을 직원별·시간별로 본다. 조회 전용.
+                     tb_pb201.mid_* 는 마지막 한 건만 남아서 하루에 여러 번 보고하면
+                     앞의 것이 사라진다. 여기서는 누른 것이 전부 남는다.
+                     2026-11-26 주원 요청으로 추가. -->
+                <section class="tab-item" id="tab4" th:if="${use_mid_report}">
+                    <div class="section-top">
+                        <div class="search-wrap">
+                            <dl>
+                                <dt>
+                                    <label>시작일자</label>
+                                </dt>
+                                <dd>
+                                    <div class="srch-box">
+                                        <input type="date" class="form-control2" id="midStart" name="midStart">
+                                    </div>
+                                </dd>
+                            </dl>
+
+                            <dl>
+                                <dt>
+                                    <label>종료일자</label>
+                                </dt>
+                                <dd>
+                                    <div class="srch-box">
+                                        <input type="date" class="form-control2" id="midEnd" name="midEnd">
+                                    </div>
+                                </dd>
+                            </dl>
+
+                            <dl>
+                                <dt>
+                                    <label>사원명</label>
+                                </dt>
+                                <dd>
+                                    <!-- 비워 두면 기간 내 전체 사원을 본다. -->
+                                    <input type="hidden" id="mid_person_code" name="mid_person_code">
+                                    <input type="text" id="mid_person_disp" placeholder="전체"
+                                           readonly style="width: 150px; cursor:pointer; background:#fff;"
+                                           onclick="openMidPersonPopup()">
+                                    <button type="button" class="btn-default" onclick="clearMidPerson()">전체</button>
+                                </dd>
+                            </dl>
+
+                            <dl>
+                                <dt><span class="eq"></span></dt>
+                                <dd>
+                                    <li>
+                                        <a class="btn btn-delete" title="조회" id="btnMidSearch">
+                                            <img th:src="@{/images/icon/btn-srch.svg}" alt="검색 아이콘">
+                                            조회
+                                        </a>
+                                    </li>
+                                </dd>
+                            </dl>
+                        </div>
+                    </div>
+                    <div class="row att-row">
+                        <div class="att-col-grid">
+                            <div class="container-fluid">
+                                <div id="mid-grid"></div>
+                            </div>
+                        </div>
+                        <div class="att-col-map">
+                            <section style="flex: 1; box-sizing: border-box;">
+                                <div>
+                                    <div id="mid-map" style="width:100%;"></div>
+                                    <div id="midGpsInfo" style="margin-top:10px; font-weight:bold;"></div>
+                                </div>
+                            </section>
+                        </div>
+                    </div>
+
+                </section>
+
             </div>
         </div>
     </div> <!--//layout-contents end -->
@@ -322,6 +497,34 @@
     <footer style="margin-top: 24px;">
         <p>Copyrightⓒ 0000 corp. All rights reserved.</p>
     </footer>
+
+    <!-- 기간조회 탭의 사원검색 팝업 (사원별 휴가확인 화면과 같은 구성) -->
+    <script type="text/x-tmpl" id="getPersonTemplate">
+        <div class="content_wrap popup">
+            <div class="table-wrap">
+                <table class="write-table">
+                    <tbody>
+                        <tr>
+                            <th style="text-align:center;"><label for="searchCode">사번</label></th>
+                            <td><input id="searchCode" type="text" style="width:180px;"/></td>
+                            <th style="text-align:center;"><label for="searchName">사원명</label></th>
+                            <td><input id="searchName" type="text" style="width:180px;"/></td>
+                            <td colspan="2" style="text-align:center;">
+                                <button type="button" class="btn-default" id="btnSubjectSearch"><i class="fas fa-search"></i> 검색</button>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+                <div class="grid_box" style="margin-top:10px;">
+                    <div id="person-grid" style="height:300px; max-height:300px;"></div>
+                </div>
+            </div>
+            <div class="popup-button">
+                <button type="button" class="btn-popup" id="btnAccountSave"><span>선택</span></button>
+                <button type="button" class="btn-popup" id="modal-close-button"><span>닫기</span></button>
+            </div>
+        </div>
+    </script>
 
 </th:block>
 <th:block layout:fragment="scripts">
@@ -338,6 +541,13 @@
         let markers = [];
         let markerMap = {};
         let openInfoWindow = null;
+        /* 기간조회 탭 지도. 하나의 kakao Map 인스턴스를 두 컨테이너에 붙일 수 없어
+           따로 둔다. 마커 배열도 탭마다 분리해야 서로 지우지 않는다. 2026-11-26 */
+        let rangeMap;
+        let rangeMarkers = [];
+        // 중간보고 탭 지도 — 같은 이유로 따로 둔다.
+        let midMap;
+        let midMarkers = [];
         // 지도 고정좌표
         const DEFAULT_LAT = 37.3130;
         const DEFAULT_LNG = 126.8272;
@@ -348,6 +558,8 @@
                 this.viewData = new wijmo.collections.CollectionView();
                 this.viewData2 = new wijmo.collections.CollectionView();
                 this.viewData3 = new wijmo.collections.CollectionView();
+                this.viewData4 = new wijmo.collections.CollectionView();   // 기간조회 탭
+                this.viewData5 = new wijmo.collections.CollectionView();   // 중간보고 탭
                 this.grid = null;
                 this.grid2 = null;
                 this.grid3 = null;
@@ -401,7 +613,6 @@
                            필수" 로 보아 빈 입력을 편집 취소로 처리한다. 값을 지워 NULL 로 저장하려면
                            편집 가능한 문자열 컬럼마다 명시해야 한다. */
                         {binding: 'starttime', header: '출근', width: 100, align: 'center', isRequired: false },
-                        {binding: 'mid_time', header: '중간보고', width: 100, align: 'center', maxLength: 5, isRequired: false },
                         {binding: 'endtime', header: '퇴근', width: 100, align: 'center', isRequired: false},
                         {
                             // 「구분」은 tb_pb201.workcd 에 저장된다. DataMap(workcd → worknm) 을
@@ -416,10 +627,8 @@
                             dataMap: null
                         },
                         {binding: 'address',     header: '\ucd9c\uadfc\uc704\uce58', width: 200, align: 'left', maxLength: 50,  isRequired: false},
-                        {binding: 'mid_address', header: '중간위치',                 width: 200, align: 'left', maxLength: 100, isRequired: false},
                         {binding: 'out_address', header: '\ud1f4\uadfc\uc704\uce58', width: 200, align: 'left', maxLength: 100, isRequired: false},
                         {binding: 'remark',      header: '출근비고',                 width: 130, align: 'left', maxLength: 25,  isRequired: false},
-                        {binding: 'mid_remark',  header: '중간비고',                 width: 130, align: 'left', maxLength: 25,  isRequired: false},
                         {binding: 'out_remark',  header: '퇴근비고',                 width: 130, align: 'left', maxLength: 25,  isRequired: false},
                         {binding: 'nomaltime', header: '근무시간', width: 100, align: 'center'},
                         {binding: 'worktime', header: '총근무시간', width: 100, align: 'center'},
@@ -435,15 +644,10 @@
                     itemsSource: this.viewData, // 데이터를 설정할 배열
                 });
 
-                // 중간보고를 쓰지 않는 사업장은 관련 컬럼을 떼어낸다.
-                // 값이 비어도 헤더는 남아 빈 칸으로 보이므로 컬럼 자체를 없앤다.
-                if (!USE_MID_REPORT) {
-                    var midGrid = this.grid;
-                    ['mid_time', 'mid_address', 'mid_remark'].forEach(function (b) {
-                        var col = midGrid.columns.getColumn(b);
-                        if (col) midGrid.columns.remove(col);
-                    });
-                }
+                /* 중간보고 칸(시각·위치·비고)은 2026-11-26 에 이 그리드에서 뺐다.
+                   중간보고 탭이 따로 생겼고, 여기 칸이 남아 있으면 저장할 때
+                   화면 값으로 tb_pb201.mid_* 를 덮어써 모바일 기록이 지워진다.
+                   지도 마커도 같은 이유로 뺐다. 조회는 중간보고 탭에서 한다. */
                 this.getWorkList();
 
                 // ✅ 행 선택 시 지도 포커스
@@ -469,10 +673,7 @@
                         addDayMonthlyMarker(item, item.latitude, item.longitude, item.address, '\ucd9c\uadfc', '#1a6fff', bounds);
                         hasMarker = true;
                     }
-                    if (USE_MID_REPORT && item.mid_latitude && item.mid_longitude) {
-                        addDayMonthlyMarker(item, item.mid_latitude, item.mid_longitude, item.mid_address, '중간보고', '#34c759', bounds);
-                        hasMarker = true;
-                    }
+
                     if (item.out_latitude && item.out_longitude) {
                         addDayMonthlyMarker(item, item.out_latitude, item.out_longitude, item.out_address, '\ud1f4\uadfc', '#ff3333', bounds);
                         hasMarker = true;
@@ -663,6 +864,213 @@
                 new FlexGridContextMenu(this.grid3);
                 this.grid3.downloadFileName = '월별근태현황';
 
+                /* 기간조회 그리드 — 조회 전용이라 isReadOnly 를 켠다.
+                   「구분」은 일별 탭처럼 workcd + DataMap 을 쓰지 않고 서버가 함께 내려주는
+                   worknm(tb_pb210 조인값)을 그대로 보여준다. 고칠 일이 없기 때문이다. */
+                this.grid4 = new wijmo.grid.FlexGrid('#range-grid', {
+                    selectionMode: wijmo.grid.SelectionMode.Row,
+                    headersVisibility: wijmo.grid.HeadersVisibility.All,
+                    autoGenerateColumns: false,
+                    showMarquee: true,
+                    isReadOnly: true,
+                    formatItem: (sender, e) => {
+                        if (e.panel.cellType === wijmo.grid.CellType.ColumnHeader) {
+                            e.cell.style.textAlign = 'center';
+                        }
+                    },
+                    columns: [
+                        {binding: 'workymd',     header: '일자',   width: 110, align: 'center'},
+                        {binding: 'username',    header: '사번',   width: 90,  align: 'center'},
+                        {binding: 'first_name',  header: '사원명', width: 100, align: 'center'},
+                        {binding: 'RSPNM',       header: '직위',   width: 90,  align: 'center'},
+                        {binding: 'starttime',   header: '출근',   width: 80,  align: 'center'},
+                        {binding: 'mid_time',    header: '중간보고', width: 90, align: 'center'},
+                        {binding: 'endtime',     header: '퇴근',   width: 80,  align: 'center'},
+                        {binding: 'worknm',      header: '구분',   width: 90,  align: 'center'},
+                        {binding: 'address',     header: '출근위치', width: 200, align: 'left'},
+                        {binding: 'mid_address', header: '중간위치', width: 200, align: 'left'},
+                        {binding: 'out_address', header: '퇴근위치', width: 200, align: 'left'},
+                        {binding: 'remark',      header: '출근비고', width: 130, align: 'left'},
+                        {binding: 'mid_remark',  header: '중간비고', width: 130, align: 'left'},
+                        {binding: 'out_remark',  header: '퇴근비고', width: 130, align: 'left'},
+                        {binding: 'nomaltime',   header: '근무시간',   width: 90, align: 'center'},
+                        {binding: 'worktime',    header: '총근무시간', width: 100, align: 'center'},
+                        {binding: 'jitime',      header: '지각', width: 60, align: 'center'},
+                        {binding: 'jotime',      header: '조퇴', width: 60, align: 'center'},
+                        {binding: 'overtime',    header: '연장', width: 60, align: 'center'},
+                        {binding: 'nighttime',   header: '야간', width: 60, align: 'center'},
+                        {binding: 'yuntime',     header: '휴가', width: 60, align: 'center'},
+                        {binding: 'abtime',      header: '결근', width: 60, align: 'center'},
+                        {binding: 'holitime',    header: '특근', width: 60, align: 'center'},
+                    ],
+                    itemsSource: this.viewData4,
+                });
+
+                // 중간보고를 쓰지 않는 사업장은 관련 컬럼을 떼어낸다 (일별 탭과 같은 처리).
+                if (!USE_MID_REPORT) {
+                    var rangeGrid = this.grid4;
+                    ['mid_time', 'mid_address', 'mid_remark'].forEach(function (b) {
+                        var col = rangeGrid.columns.getColumn(b);
+                        if (col) rangeGrid.columns.remove(col);
+                    });
+                }
+
+                /* 행을 고르면 그 날의 출근·중간보고·퇴근 좌표를 지도에 찍는다.
+                   일별 탭과 같은 마커 함수를 쓰되 기간조회 탭의 지도·마커 배열을 넘긴다. */
+                this.grid4.selectionChanged.addHandler((s, e) => {
+                    if (!rangeMap) return;
+
+                    const row = s.selection.row;
+                    if (row < 0) return;
+
+                    const item = s.rows[row] ? s.rows[row].dataItem : null;
+                    if (!item) return;
+
+                    clearMarkers(rangeMarkers);
+                    let bounds = new kakao.maps.LatLngBounds();
+                    let hasMarker = false;
+
+                    if (item.latitude && item.longitude) {
+                        addDayMonthlyMarker(item, item.latitude, item.longitude, item.address,
+                                '출근', '#1a6fff', bounds, rangeMap, rangeMarkers);
+                        hasMarker = true;
+                    }
+                    if (USE_MID_REPORT && item.mid_latitude && item.mid_longitude) {
+                        addDayMonthlyMarker(item, item.mid_latitude, item.mid_longitude, item.mid_address,
+                                '중간보고', '#34c759', bounds, rangeMap, rangeMarkers);
+                        hasMarker = true;
+                    }
+                    if (item.out_latitude && item.out_longitude) {
+                        addDayMonthlyMarker(item, item.out_latitude, item.out_longitude, item.out_address,
+                                '퇴근', '#ff3333', bounds, rangeMap, rangeMarkers);
+                        hasMarker = true;
+                    }
+
+                    if (hasMarker && !bounds.isEmpty()) {
+                        rangeMap.setBounds(bounds);
+                        $('#rangeGpsInfo').text((item.workymd || '') + ' ' + (item.first_name || ''));
+                    } else {
+                        rangeMap.setCenter(new kakao.maps.LatLng(DEFAULT_LAT, DEFAULT_LNG));
+                        rangeMap.setLevel(DEFAULT_LEVEL);
+                        $('#rangeGpsInfo').text('위치 없음');
+                    }
+                });
+
+                new FlexGridContextMenu(this.grid4);
+                this.grid4.downloadFileName = '기간별근태현황';
+
+                /* 중간보고 그리드 — 이력(tb_pb211) 조회 전용.
+                   중간보고를 쓰지 않는 사업장은 탭 자체가 렌더되지 않으므로
+                   #mid-grid 가 없다. 그때는 만들지 않는다. */
+                if (USE_MID_REPORT && document.getElementById('mid-grid')) {
+                    this.grid5 = new wijmo.grid.FlexGrid('#mid-grid', {
+                        selectionMode: wijmo.grid.SelectionMode.Row,
+                        headersVisibility: wijmo.grid.HeadersVisibility.All,
+                        autoGenerateColumns: false,
+                        showMarquee: true,
+                        isReadOnly: true,
+                        formatItem: (sender, e) => {
+                            if (e.panel.cellType === wijmo.grid.CellType.ColumnHeader) {
+                                e.cell.style.textAlign = 'center';
+                            }
+                        },
+                        columns: [
+                            {binding: 'workymd',    header: '일자',   width: 110, align: 'center'},
+                            {binding: 'reptime',    header: '시각',   width: 70,  align: 'center'},
+                            {binding: 'seq',        header: '순번',   width: 60,  align: 'center'},
+                            {binding: 'username',   header: '사번',   width: 90,  align: 'center'},
+                            {binding: 'first_name', header: '사원명', width: 100, align: 'center'},
+                            {binding: 'RSPNM',      header: '직위',   width: 90,  align: 'center'},
+                            {binding: 'inflag_nm',  header: '구분',   width: 70,  align: 'center'},
+                            {binding: 'address',    header: '위치',   width: 260, align: 'left'},
+                            {binding: 'remark',     header: '비고',   width: 200, align: 'left'},
+                            {binding: 'regdate',    header: '기록시각', width: 150, align: 'center'},
+                        ],
+                        itemsSource: this.viewData5,
+                    });
+
+                    // 행을 고르면 그 보고 지점을 지도에 찍는다. 사내 근무는 좌표가 없다.
+                    this.grid5.selectionChanged.addHandler((s, e) => {
+                        if (!midMap) return;
+
+                        const row = s.selection.row;
+                        if (row < 0) return;
+
+                        const item = s.rows[row] ? s.rows[row].dataItem : null;
+                        if (!item) return;
+
+                        clearMarkers(midMarkers);
+                        let bounds = new kakao.maps.LatLngBounds();
+
+                        if (item.latitude && item.longitude) {
+                            addDayMonthlyMarker(item, item.latitude, item.longitude, item.address,
+                                    '중간보고', '#34c759', bounds, midMap, midMarkers);
+                            // 마커가 하나뿐이라 setBounds 는 과확대된다.
+                            midMap.setCenter(new kakao.maps.LatLng(item.latitude, item.longitude));
+                            midMap.setLevel(3);
+                            $('#midGpsInfo').text((item.workymd || '') + ' ' + (item.reptime || '')
+                                    + ' ' + (item.first_name || ''));
+                        } else {
+                            midMap.setCenter(new kakao.maps.LatLng(DEFAULT_LAT, DEFAULT_LNG));
+                            midMap.setLevel(DEFAULT_LEVEL);
+                            $('#midGpsInfo').text('사내 근무 — 위치 없음');
+                        }
+                    });
+
+                    new FlexGridContextMenu(this.grid5);
+                    this.grid5.downloadFileName = '중간보고이력';
+                }
+            }
+
+            /* 중간보고 이력 조회.
+               사원은 선택이다 — 비우면 기간 내 전체를 본다. 행이 많지 않다. */
+            searchMidData() {
+                const _this      = this;
+                const personCode = $('#mid_person_code').val();
+                const sDay       = $('#midStart').val();
+                const eDay       = $('#midEnd').val();
+
+                if (!sDay || !eDay) { Alert.alert('', '기간을 입력하세요.'); return; }
+                if (sDay > eDay) { Alert.alert('', '시작일자가 종료일자보다 뒤입니다.'); return; }
+
+                const result = AjaxUtil.getSyncData('/api/clock/DayMonthly/midRead', {
+                    startday:    sDay,
+                    endday:      eDay,
+                    person_code: personCode || '',
+                    spjangcd:    sessionStorage.getItem('spjangcd'),
+                });
+
+                _this.viewData5.sourceCollection = (result && result.data) ? result.data : [];
+
+                if (result && result.success === false && result.message) {
+                    Alert.alert('', result.message);
+                }
+                clearMarkers(midMarkers);
+                $('#midGpsInfo').text('');
+            }
+
+            /* 기간조회 — 사원 한 명의 일자별 기록을 기간 단위로 가져온다.
+               같은 /read 를 쓰되 startday·endday·person_id 를 보내면 서버가 기간 모드로
+               갈라진다(DayMonthlyService.getDayList 주석 참고). 셋을 안 보내는 일별 탭은
+               지금까지와 똑같이 돈다. */
+            searchRangeData() {
+                const _this      = this;
+                const personCode = $('#range_person_code').val();
+                const sDay       = $('#rangeStart').val();
+                const eDay       = $('#rangeEnd').val();
+
+                if (!personCode) { Alert.alert('', '사원을 선택하세요.'); return; }
+                if (!sDay || !eDay) { Alert.alert('', '기간을 입력하세요.'); return; }
+                if (sDay > eDay) { Alert.alert('', '시작일자가 종료일자보다 뒤입니다.'); return; }
+
+                const result = AjaxUtil.getSyncData('/api/clock/DayMonthly/read', {
+                    startday:    sDay,
+                    endday:      eDay,
+                    person_code: personCode,
+                    spjangcd:    sessionStorage.getItem('spjangcd'),
+                });
+
+                _this.viewData4.sourceCollection = (result && result.data) ? result.data : [];
             }
 
             /*일별 근태현황 기능*/
@@ -862,9 +1270,9 @@
                     workymd: src.workymd,
                     fixflag: '0',
                     workcd: '',
-                    starttime: '', endtime: '', mid_time: '',
-                    address: '', mid_address: '', out_address: '',
-                    remark: '', mid_remark: '', out_remark: '',
+                    starttime: '', endtime: '',
+                    address: '', out_address: '',
+                    remark: '', out_remark: '',
                     __isNew: true
                 };
 
@@ -887,9 +1295,9 @@
              * 좌표만 남으면 주소는 비었는데 지도에 마커가 계속 떠서 지운 것처럼 보이지 않는다.
              */
             normalizeBlanks(items) {
-                const TEXT_COLS = ['starttime', 'endtime', 'mid_time',
-                                   'address', 'mid_address', 'out_address',
-                                   'remark', 'mid_remark', 'out_remark'];
+                const TEXT_COLS = ['starttime', 'endtime',
+                                   'address', 'out_address',
+                                   'remark', 'out_remark'];
                 (items || []).forEach(function (item) {
                     TEXT_COLS.forEach(function (c) {
                         if (item[c] === undefined || item[c] === null) item[c] = '';
@@ -1256,16 +1664,48 @@
                 setH(monthlyGrid, window.innerHeight - top - BOTTOM_GAP);
             }
 
+            // ── 기간조회 탭 ──
+            const rangeGridEl = document.getElementById('range-grid');
+            if (visible(rangeGridEl)) {
+                const top = rangeGridEl.getBoundingClientRect().top;
+                const rh  = window.innerHeight - top - BOTTOM_GAP;
+                setH(rangeGridEl, rh);
+                // 지도는 아래 rangeGpsInfo 영역만큼 뺌 (일별 탭과 같은 계산)
+                setH(document.getElementById('range-map'), rh - 36);
+            }
+
+            // ── 중간보고 탭 ──
+            const midGridEl = document.getElementById('mid-grid');
+            if (visible(midGridEl)) {
+                const top = midGridEl.getBoundingClientRect().top;
+                const mh  = window.innerHeight - top - BOTTOM_GAP;
+                setH(midGridEl, mh);
+                setH(document.getElementById('mid-map'), mh - 36);
+            }
+
             // wijmo / kakao 내부 크기 갱신
             if (page) {
                 if (page.grid)  page.grid.invalidate();
                 if (page.grid2) page.grid2.invalidate();
                 if (page.grid3) page.grid3.invalidate();
+                if (page.grid4) page.grid4.invalidate();
+                if (page.grid5) page.grid5.invalidate();
             }
             if (map && typeof map.relayout === 'function') {
                 const center = map.getCenter();
                 map.relayout();
                 if (center) map.setCenter(center);
+            }
+            // 숨어 있던 탭의 지도는 크기가 0 으로 잡혀 있어 열릴 때 다시 그려야 한다.
+            if (rangeMap && typeof rangeMap.relayout === 'function') {
+                const rCenter = rangeMap.getCenter();
+                rangeMap.relayout();
+                if (rCenter) rangeMap.setCenter(rCenter);
+            }
+            if (midMap && typeof midMap.relayout === 'function') {
+                const mCenter = midMap.getCenter();
+                midMap.relayout();
+                if (mCenter) midMap.setCenter(mCenter);
             }
         }
 
@@ -1275,6 +1715,14 @@
             page = new DayMonthlyPage();
 
             $('#startdate2').val(CommonUtil.getYYYYMMDD().substring(0, 7));
+
+            // 기간조회·중간보고 기본값 — 이번 달 1일부터 오늘까지.
+            const _todayYMD = CommonUtil.getYYYYMMDD();
+            $('#rangeStart').val(_todayYMD.substring(0, 7) + '-01');
+            $('#rangeEnd').val(_todayYMD);
+            $('#midStart').val(_todayYMD.substring(0, 7) + '-01');
+            $('#midEnd').val(_todayYMD);
+
             AjaxUtil.fillSelectOptions($('#work_division'), 'system_code', 'choose', '', 'work_division');
             AjaxUtil.fillSelectOptions($('#person_name'), 'person', 'choose', false);
             AjaxUtil.getAsyncData(
@@ -1316,6 +1764,14 @@
 
             $('#btnDaySearch').click(function () {
                 page.searchMainData();
+            });
+
+            $('#btnRangeSearch').click(function () {
+                page.searchRangeData();
+            });
+
+            $('#btnMidSearch').click(function () {
+                page.searchMidData();
             });
 
             $('#btnSave').click(function (e) {
@@ -1432,6 +1888,113 @@
             });
         }
 
+        /* 기간조회 탭 — 사원검색 팝업.
+           사원별 휴가확인(clock/member.html)의 팝업과 같은 API·템플릿을 쓴다.
+           팝업은 tb_xusers·tb_ja001 기준이라 person.id 를 모르고 사번만 준다.
+           그래서 code('p'+사번)를 hidden 에 담고 서버가 person.Code 로 맞춘다.
+           activeOnly=true 로 두어 퇴사자의 과거 기록도 조회할 수 있게 한다. */
+        function openRangePersonPopup() {
+            openPersonPopupInto('#range_person_code', '#range_person_disp');
+        }
+
+        /* 고른 사원을 어느 칸에 담을지는 호출부가 정한다 — 기간조회 탭과
+           중간보고 탭이 같은 팝업을 쓴다. codeSel 에는 person.Code('p'+사번),
+           dispSel 에는 이름이 들어간다. */
+        function openPersonPopupInto(codeSel, dispSel) {
+            let selectedItem = null;
+            let theGridP;
+            let viewdataP;
+
+            let content = tmpl('getPersonTemplate', {});
+            let $content = $(content);
+
+            let popContainer = new PopupDraggable('사원 검색');
+            popContainer.open({ width: 800, height: 500, $content });
+
+            let $searchName = $content.find('#searchName');
+            let $searchCode = $content.find('#searchCode');
+            let $btnSearch  = $content.find('#btnSubjectSearch');
+
+            function fetchPersonList() {
+                $.ajax({
+                    url: withCtx('/api/system/user/getPerson'),
+                    type: 'GET',
+                    data: {
+                        searchCode: $searchCode.val(),
+                        searchName: $searchName.val(),
+                        spjangcd: sessionStorage.getItem('spjangcd'),
+                        activeOnly: true,
+                    },
+                    async: false,
+                    success: function (res) {
+                        let rows = res.data || [];
+                        viewdataP = new wijmo.collections.CollectionView(rows);
+                        if (theGridP) theGridP.itemsSource = viewdataP;
+                    }
+                });
+            }
+
+            theGridP = new wijmo.grid.FlexGrid('#person-grid', {
+                autoGenerateColumns: false,
+                showMarquee: true,
+                isReadOnly: true,
+                columns: [
+                    { binding: 'code',      header: '사번',   width: 120, align: 'center' },
+                    { binding: 'name',      header: '이름',   width: 150, align: 'center' },
+                    { binding: 'dept_name', header: '부서',   width: 150, align: 'center' },
+                    { binding: 'handphone', header: '전화번호', width: 150, align: 'center' },
+                    { binding: '', header: '', width: '*' },
+                ],
+                itemsSource: null
+            });
+            theGridP.rowHeaders.columns.splice(0, 1);
+            fetchPersonList();
+
+            $btnSearch.click(() => fetchPersonList());
+            $searchCode.add($searchName).on('keydown', function (e) {
+                if (e.keyCode === 13) fetchPersonList();
+            });
+
+            theGridP.selectionChanged.addHandler((s) => {
+                selectedItem = s.collectionView.currentItem;
+            });
+
+            function applySelection(item) {
+                $(codeSel).val(item.code || '');
+                $(dispSel).val(item.name || '');
+                popContainer.close();
+            }
+
+            $content.find('#btnAccountSave').click(() => {
+                if (selectedItem) applySelection(selectedItem);
+                else Alert.alert('', '사원을 선택해주세요.');
+            });
+
+            theGridP.hostElement.addEventListener('dblclick', function (e) {
+                let items = theGridP.selectedItems;
+                if (items.length === 0) return;
+                applySelection(items[0]);
+            });
+        }
+
+        // 기간조회 사원 선택 해제
+        function clearRangePerson() {
+            $('#range_person_code').val('');
+            $('#range_person_disp').val('');
+        }
+
+        /* 중간보고 탭 — 사원검색 팝업. 기간조회 탭과 같은 팝업을 쓰되
+           고른 값을 중간보고 쪽 칸에 담는다. */
+        function openMidPersonPopup() {
+            openPersonPopupInto('#mid_person_code', '#mid_person_disp');
+        }
+
+        // 중간보고 사원 선택 해제 — 비우면 기간 내 전체를 본다.
+        function clearMidPerson() {
+            $('#mid_person_code').val('');
+            $('#mid_person_disp').val('');
+        }
+
         // 일일근태 지도 초기화
         function initMap(){
             kakao.maps.load(function() {
@@ -1441,6 +2004,26 @@
                     level: DEFAULT_LEVEL,
                 };
                 map = new kakao.maps.Map(container, options);
+
+                /* 기간조회 탭 지도도 같이 만든다. 숨은 탭이라 이 시점엔 크기가 0 으로
+                   잡히는데, 탭을 열면 fitLayoutHeight 가 높이를 주고 relayout 한다. */
+                const rangeContainer = document.getElementById('range-map');
+                if (rangeContainer) {
+                    rangeMap = new kakao.maps.Map(rangeContainer, {
+                        center: new kakao.maps.LatLng(DEFAULT_LAT, DEFAULT_LNG),
+                        level: DEFAULT_LEVEL,
+                    });
+                }
+
+                // 중간보고 탭 지도. 그 탭이 없는 사업장에서는 컨테이너도 없다.
+                const midContainer = document.getElementById('mid-map');
+                if (midContainer) {
+                    midMap = new kakao.maps.Map(midContainer, {
+                        center: new kakao.maps.LatLng(DEFAULT_LAT, DEFAULT_LNG),
+                        level: DEFAULT_LEVEL,
+                    });
+                }
+
                 // 컨테이너 크기 정상화 후 relayout
                 setTimeout(function() {
                     map.relayout();
@@ -1475,10 +2058,7 @@
                         if (row.latitude && row.longitude) {
                             addDayMonthlyMarker(row, row.latitude, row.longitude, row.address, '\ucd9c\uadfc', '#1a7aff', bounds);
                         }
-                        // 중간보고 마커 (초록색)
-                        if (USE_MID_REPORT && row.mid_latitude && row.mid_longitude) {
-                            addDayMonthlyMarker(row, row.mid_latitude, row.mid_longitude, row.mid_address, '중간보고', '#34c759', bounds);
-                        }
+
                         // 퇴근 마커 (빨간색)
                         if (row.out_latitude && row.out_longitude) {
                             addDayMonthlyMarker(row, row.out_latitude, row.out_longitude, row.out_address, '\ud1f4\uadfc', '#ff4444', bounds);
@@ -1491,7 +2071,12 @@
             });
         }
 
-        function addDayMonthlyMarker(row, lat, lng, address, type, color, bounds) {
+        /* targetMap·targetMarkers 를 주면 그 지도에 찍는다. 안 주면 일별 탭의 지도(map).
+           기간조회 탭이 자기 지도를 따로 갖기 때문에 받는 인자다 — 기존 호출부는
+           인자를 안 주므로 지금까지와 똑같이 동작한다. 2026-11-26 */
+        function addDayMonthlyMarker(row, lat, lng, address, type, color, bounds, targetMap, targetMarkers) {
+            const theMap     = targetMap     || map;
+            const theMarkers = targetMarkers || markers;
             let pos = new kakao.maps.LatLng(lat, lng);
             bounds.extend(pos);
 
@@ -1508,7 +2093,7 @@
                 { offset: new kakao.maps.Point(14, 40) }
             );
 
-            let marker = new kakao.maps.Marker({ position: pos, map: map, image: markerImage });
+            let marker = new kakao.maps.Marker({ position: pos, map: theMap, image: markerImage });
             let info   = new kakao.maps.InfoWindow({
                 content: '<div style="padding:5px;font-size:12px">'
                     + '<span style="color:' + svgColor + '; font-weight:bold;">[' + type + ']</span><br>'
@@ -1516,7 +2101,7 @@
                     + (address || '')
                     + '</div>'
             });
-            markers.push(marker);
+            theMarkers.push(marker);
             kakao.maps.event.addListener(marker, 'click', function() {
                 if (openInfoWindow) {
                     openInfoWindow.close();
@@ -1525,17 +2110,23 @@
                         return;
                     }
                 }
-                info.open(map, marker);
+                info.open(theMap, marker);
                 openInfoWindow = info;
             });
         }
 
         // 기존 marker 및 InfoWindow 제거
-        function clearMarkers() {
+        function clearMarkers(targetMarkers) {
             // 열린 InfoWindow 먼저 닫기
             if (openInfoWindow) {
                 openInfoWindow.close();
                 openInfoWindow = null;
+            }
+            // 배열을 주면 그것만 지운다(기간조회 탭). 안 주면 일별 탭의 markers.
+            if (targetMarkers) {
+                targetMarkers.forEach(m => m.setMap(null));
+                targetMarkers.length = 0;
+                return;
             }
             markers.forEach(m => m.setMap(null));
             markers = [];

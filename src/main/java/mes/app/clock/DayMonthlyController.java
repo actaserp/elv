@@ -30,6 +30,11 @@ public class DayMonthlyController {
             @RequestParam(value = "serchday",      required = false) String serchday,
             @RequestParam(value = "depart",        required = false) String depart,
             @RequestParam(value = "officecd",      required = false) String officecd,
+            // 기간 조회용. 셋이 모두 와야 기간 모드가 켜진다 — getDayList 주석 참고.
+            // person_code 는 person.Code('p'+사번). 사원검색 팝업이 주는 값 그대로다.
+            @RequestParam(value = "startday",      required = false) String startday,
+            @RequestParam(value = "endday",        required = false) String endday,
+            @RequestParam(value = "person_code",   required = false) String person_code,
             @RequestParam(value = "spjangcd")                        String spjangcd,
             HttpServletRequest request,
             Authentication auth) {
@@ -41,13 +46,61 @@ public class DayMonthlyController {
         if (serchday != null && serchday.contains("-")) {
             serchday = serchday.replaceAll("-", "");
         }
+        // 화면은 date 입력이라 YYYY-MM-DD 로 온다. 저장 형식(YYYYMMDD)에 맞춘다.
+        if (startday != null && startday.contains("-")) {
+            startday = startday.replaceAll("-", "");
+        }
+        if (endday != null && endday.contains("-")) {
+            endday = endday.replaceAll("-", "");
+        }
 
-        List<Map<String, Object>> items = this.dayMonthlyService.getDayList(work_division, serchday, spjangcd, depart, officecd);
+        List<Map<String, Object>> items = this.dayMonthlyService.getDayList(
+                work_division, serchday, spjangcd, depart, officecd, startday, endday, person_code);
         result.data = items;
 
         long end = System.currentTimeMillis();
         log.info("getDayList Controller 총 실행시간: {}ms", (end - start));
 
+        return result;
+    }
+
+    // =========================================================
+    // 중간보고 이력 조회 (tb_pb211)
+    //
+    //  테이블이 아직 없는 사업체(DDL 미실행)에서도 화면이 깨지지 않게 감싼다.
+    //  조회 실패는 빈 목록 + 메시지로 돌려준다 — 여기서 500 이 나면 탭이
+    //  빈 화면만 뜨고 왜 그런지 알 수 없다(월별 탭이 그 상태였다).
+    // =========================================================
+    @GetMapping("/midRead")
+    public AjaxResult getMidReportList(
+            @RequestParam(value = "startday",    required = false) String startday,
+            @RequestParam(value = "endday",      required = false) String endday,
+            @RequestParam(value = "person_code", required = false) String person_code,
+            @RequestParam(value = "spjangcd")                      String spjangcd,
+            HttpServletRequest request,
+            Authentication auth) {
+
+        AjaxResult result = new AjaxResult();
+
+        // 화면은 date 입력이라 YYYY-MM-DD 로 온다. 저장 형식(YYYYMMDD)에 맞춘다.
+        if (startday != null && startday.contains("-")) startday = startday.replaceAll("-", "");
+        if (endday   != null && endday.contains("-"))   endday   = endday.replaceAll("-", "");
+
+        if (startday == null || startday.length() != 8 || endday == null || endday.length() != 8) {
+            result.success = false;
+            result.message = "기간을 선택하세요.";
+            result.data    = java.util.List.of();
+            return result;
+        }
+
+        try {
+            result.data = this.dayMonthlyService.getMidReportList(spjangcd, startday, endday, person_code);
+        } catch (Exception e) {
+            log.error("중간보고 이력 조회 실패 spjangcd={} {}~{}", spjangcd, startday, endday, e);
+            result.success = false;
+            result.message = "중간보고 이력을 읽지 못했습니다.";
+            result.data    = java.util.List.of();
+        }
         return result;
     }
 
