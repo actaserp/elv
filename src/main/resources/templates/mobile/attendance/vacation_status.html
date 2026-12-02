@@ -111,6 +111,18 @@
             </dd>
           </dl>
           <dl>
+            <dt>근태항목</dt>
+            <dd>
+              <div style="display:flex; gap:8px; align-items:center;">
+                <select id="searchWorkcd" style="flex:1; min-width:0;"></select>
+                <!-- 연차에서 차감되는 항목(tb_pb210.yearflag='1')만 남긴다 -->
+                <label style="display:flex; align-items:center; gap:4px; white-space:nowrap; font-size:13px;">
+                  <input type="checkbox" id="searchYearOnly" style="margin:0;">연차만
+                </label>
+              </div>
+            </dd>
+          </dl>
+          <dl>
             <dt>사원명</dt>
             <dd><input type="text" id="searchName" style="width:100%;" placeholder="전체"></dd>
           </dl>
@@ -146,6 +158,9 @@
     const lst = new Date(t.getFullYear(), t.getMonth() + 1, 0);
     $('#startDate').val(toInput(fst));
     $('#endDate').val(toInput(lst));
+
+    // 근태항목 콤보 — tb_pb210 그대로. 'all' 이면 값이 빈 「전체」가 맨 앞에 붙는다
+    AjaxUtil.fillSelectOptions($('#searchWorkcd'), 'workcd', 'all', false);
 
     // Master 메뉴 노출
     $.get('/api/mobile_main/read_userInfo', function (res) {
@@ -188,6 +203,22 @@
     }, function (res) {
       const list = document.getElementById('vacList');
       let rows = (res && res.data) ? res.data : [];
+
+      // 근태항목도 화면에서 거른다 — API 가 workcd 파라미터를 받지 않는다.
+      // 주원은 올해 1,117건 중 844건이 숙직이라 이 필터 없이는 휴가가 묻힌다
+      const wc = ($('#searchWorkcd').val() || '').trim();
+      if (wc) {
+        rows = rows.filter(function (r) {
+          return String(r.workcd || '').trim() === wc;
+        });
+      }
+
+      // 연차만 — yearflag 가 '1' 인 항목만. 숙직·일직처럼 NULL 인 항목은 빠진다
+      if ($('#searchYearOnly').is(':checked')) {
+        rows = rows.filter(function (r) {
+          return String(r.yearflag || '').trim() === '1';
+        });
+      }
 
       const kw = ($('#searchName').val() || '').trim();
       if (kw) {
