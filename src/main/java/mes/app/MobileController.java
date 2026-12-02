@@ -127,6 +127,16 @@ public class MobileController {
         return "mobile/attendance/commute_status";
     }
 
+    /**
+     * 휴가현황 (전체 사원). 근무관리의 「개인별휴가현황」은 본인 것만 보여 준다.
+     * 조회는 웹 연차현황 API(/api/clock/Yearly/read, /detail)를 그대로 쓴다.
+     */
+    @GetMapping("/attendance/vacation_status")
+    public String vacationStatus(Model model) {
+        model.addAttribute("currentPage", "vacation_status");
+        return "mobile/attendance/vacation_status";
+    }
+
     // ========== 계정관리 ==========
 
     @GetMapping("/user_info")
